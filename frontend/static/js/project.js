@@ -454,6 +454,11 @@ async function renderDocContent(data) {
   }
 }
 
+// 相对路径逐段编码：保留 / 分隔，中文和空格照样转义
+function encodeDocUrlPath(p) {
+  return p.split('/').map(encodeURIComponent).join('/');
+}
+
 function toggleHtmlPreview() {
   if (!docHtmlSource) return;
   docPreviewMode = !docPreviewMode;
@@ -461,8 +466,11 @@ function toggleHtmlPreview() {
   const contentArea = document.getElementById('docContentArea');
   const btn = document.getElementById('docPreviewBtn');
   if (docPreviewMode) {
-    inner.innerHTML = '<iframe class="doc-iframe" sandbox></iframe>';
-    inner.querySelector('.doc-iframe').srcdoc = docHtmlSource;
+    // 必须走 src 而不是 srcdoc：srcdoc 没有自己的 URL，base 继承面板根，
+    // 文档里的相对链接/图片会全部落到 http://host:8000/xxx 上 404。
+    // /api/docs-raw/ 把工作目录原样映射成 URL，相对链接就能互相跳转。
+    inner.innerHTML = '<iframe class="doc-iframe" sandbox="allow-same-origin" src="'
+      + API + '/api/docs-raw/' + encodeDocUrlPath(currentDocPath) + '"></iframe>';
     contentArea.classList.add('previewing');
     btn.textContent = '源码';
   } else {

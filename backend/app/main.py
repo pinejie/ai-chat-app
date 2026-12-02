@@ -778,6 +778,59 @@ def get_project_image(path: str, session: str = ""):
     return FileResponse(file_path, media_type=media_type)
 
 
+def _raw_roots(session: str = "") -> list[Path]:
+    """docs-raw 的候选根：会话/默认工作目录优先，找不到再试注册表里的其它工作目录。
+
+    子资源请求带不了 ?session=（浏览器解析相对链接时会丢掉 query），所以这里用
+    「先默认根、再逐个试」的方式兜住多工作目录，只读、不改变任何写权限边界。
+    """
+    roots: list[Path] = [Path(_docs_root(session))]
+    for item in wsreg.load():
+        p = Path(item.get("path") or "")
+        if p.is_dir() and p not in roots:
+            roots.append(p)
+    return roots
+
+
+@app.get("/api/docs-raw/{file_path:path}")
+def get_doc_raw(file_path: str):
+    """原样映射工作目录下的文件，供面板内 iframe 预览带相对链接的站点式文档。
+
+    为什么不能用 iframe srcdoc：srcdoc 文档没有自己的 URL，base 继承父页面
+    （http://host:8000/），里面的相对链接 `hello-agents/index.html` 会被解析成
+    http://host:8000/hello-agents/index.html —— 8000 上只有 /static 和 /m 两个挂载点，
+    这条路由不存在，浏览器拿到的就是 {"detail":"Not Found"}。图片同理，整棵树全 404。
+
+    这里把「相对工作目录的路径」原样当作 URL 路径，浏览器自己解析 ../ 和同级引用，
+    整棵目录树就能像静态站一样互相跳转（agent-learning 资料库有 500+ 相对引用）。
+    """
+    if ".." in file_path or "\\" in file_path:
+        raise HTTPException(400, "Invalid path")
+    # 点文件一律不给：.env / .git 里的密钥不该因为「预览能跳转」而被顺手取走
+    if any(part.startswith(".") for part in file_path.split("/") if part):
+        raise HTTPException(404, "File not found")
+
+    target = None
+    for root in _raw_roots():
+        candidate = root / file_path
+        try:
+            candidate.resolve().relative_to(root.resolve())
+        except ValueError:
+            raise HTTPException(400, "Invalid path")
+        if candidate.is_dir():
+            candidate = candidate / "index.html"   # 目录式链接 href="chapter1/" 也能开
+        if candidate.is_file():
+            target = candidate
+            break
+    if target is None:
+        raise HTTPException(404, "File not found")
+
+    media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    # HTML 每次回源，改了文档不该被浏览器缓存住；图片等静态资源允许缓存
+    headers = {"Cache-Control": "no-cache"} if media_type == "text/html" else {}
+    return FileResponse(target, media_type=media_type, headers=headers)
+
+
 @app.put("/api/projects/content")
 def update_project_file(path: str, body: dict, session: str = ""):
     file_path = _resolve_path(path, session)
