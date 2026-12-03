@@ -8,9 +8,11 @@ import shutil
 import subprocess
 import time
 import uuid
+from datetime import date, datetime
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import pymssql
 from dotenv import load_dotenv
 from fastapi import Body, FastAPI, File, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -1041,6 +1043,92 @@ def get_slide_page(path: str, page: int, session: str = ""):
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=False)
+
+# ─── Routes: 考勤打卡（管理员代打卡，见 app/attendance.py）───────────────────────
+
+@app.get("/api/attendance/persons")
+def attendance_persons(q: str = ""):
+    from app import attendance
+    try:
+        return {"items": attendance.search_persons(q)}
+    except Exception as e:
+        raise HTTPException(502, f"考勤库连接失败: {e}")
+
+
+@app.get("/api/attendance/detail")
+def attendance_detail(userId: int, start: str, end: str):
+    """按人按周期（周/月）查考勤日报。start/end 格式 YYYY-MM-DD。"""
+    from app import attendance
+    try:
+        date.fromisoformat(start); date.fromisoformat(end)
+    except ValueError:
+        raise HTTPException(400, "日期格式应为 YYYY-MM-DD")
+    try:
+        rows = attendance.get_detail_range(userId, start, end)
+    except Exception as e:
+        raise HTTPException(502, f"考勤库连接失败: {e}")
+    return {"items": rows, "summary": attendance.summarize(rows)}
+
+
+@app.post("/api/attendance/punch")
+def attendance_punch(body: dict):
+    """代打卡：userId/kind(in|out)/kqdate/signTime/signFrom 必填。"""
+    from app import attendance
+    try:
+        pid = int(body["userId"])
+        kind = body["kind"]
+        kqdate = str(body["kqdate"])
+        sign_time = str(body["signTime"])
+        if kind not in ("in", "out"):
+            raise HTTPException(400, "kind 只能是 in/out")
+        date.fromisoformat(kqdate)
+        # HH:MM 或 HH:MM:SS 都收（前端随机默认值带秒）
+        if not (len(sign_time) in (5, 8) and sign_time[2] == ':'):
+            raise ValueError("bad time format")
+        h, m = int(sign_time[:2]), int(sign_time[3:5])
+        if not (0 <= h <= 23 and 0 <= m <= 59):
+            raise ValueError("bad time range")
+        if len(sign_time) == 8 and not (0 <= int(sign_time[6:8]) <= 59):
+            raise ValueError("bad seconds")
+    except (KeyError, ValueError) as e:
+        logging.getLogger("claude-bridge").warning("attendance punch bad params: %s", e)
+        raise HTTPException(400, "打卡参数不完整，请重选日期和时间")
+    try:
+        return attendance.punch(pid, kind, kqdate, sign_time,
+                                sign_from=str(body.get("signFrom") or attendance.DEFAULT_SIGN_FROM))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except pymssql.OperationalError as e:
+        # 连接不上 / 超时：给管理员可读的说法，细节进日志
+        logging.getLogger("claude-bridge").warning("attendance punch DB error: %s", e)
+        raise HTTPException(502, "考勤数据库暂时连不上，请稍后再试")
+    except Exception as e:
+        logging.getLogger("claude-bridge").warning("attendance punch failed: %s", e)
+        msg = str(e)
+        if "208" in msg:      # Invalid object name
+            raise HTTPException(502, "考勤表不存在或被改动，请联系管理员检查数据库")
+        if "547" in msg or "2627" in msg or "2601" in msg:   # 外键/唯一键冲突
+            raise HTTPException(409, "该人员这天已打过卡或数据冲突，刷新页面确认后再试")
+        raise HTTPException(502, "打卡没有成功，数据已回滚，请稍后再试")
+
+
+@app.post("/api/attendance/undo")
+def attendance_undo(body: dict):
+    """撤销该人该日代打卡（误打应急）。"""
+    from app import attendance
+    try:
+        pid = int(body["userId"])
+        kqdate = str(body["kqdate"])
+        date.fromisoformat(kqdate)
+    except (KeyError, ValueError) as e:
+        raise HTTPException(400, f"参数错误: {e}")
+    try:
+        return attendance.delete_last_punch(pid, kqdate)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"撤销失败: {e}")
+
 
 @app.get("/api/sessions/{session_id}/generating")
 async def session_generating(session_id: str):

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+<meta name="theme-color" content="#f6f7f9">
+<title>考勤打卡</title>
+<link rel="stylesheet" href="attendance.css?v=2">
+<script>try{var t=localStorage.getItem('att-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+
+<div class="app">
+  <div class="topbar">
+    <button class="topbar-back" onclick="location.href='/m/'" aria-label="返回">‹</button>
+    <div class="topbar-title">考勤打卡</div>
+    <button class="btn-theme" id="btnTheme" aria-label="切换明暗">深</button>
+  </div>
+
+  <div class="scroll" id="scrollArea">
+    <!-- 人员条 -->
+    <div class="person-bar" id="personBar">
+      <div class="person-avatar" id="pAvatar">?</div>
+      <div class="person-info">
+        <div class="person-name" id="pName">加载中…</div>
+        <div class="person-dept" id="pDept">—</div>
+      </div>
+      <button class="person-switch" id="btnPerson">切换</button>
+    </div>
+
+    <!-- 周 / 月切换 -->
+    <div class="seg" id="segView">
+      <button data-v="week" class="on">周</button>
+      <button data-v="month">月</button>
+    </div>
+
+    <!-- 周期切换 -->
+    <div class="period-row">
+      <button class="period-nav" id="navPrev">‹</button>
+      <div class="period-label" id="periodLabel">—</div>
+      <button class="period-nav" id="navNext">›</button>
+      <button class="period-today" id="btnToday">今天</button>
+    </div>
+
+    <!-- 汇总四卡 -->
+    <div class="cards" id="sumCards">
+      <div class="card"><div class="num ok" id="cNormal">0</div><div class="lbl">正常</div></div>
+      <div class="card"><div class="num warn" id="cLate">0</div><div class="lbl">迟到</div></div>
+      <div class="card"><div class="num bad" id="cMiss">0</div><div class="lbl">漏签</div></div>
+      <div class="card"><div class="num bad" id="cAbs">0</div><div class="lbl">旷工</div></div>
+    </div>
+
+    <!-- 日明细 -->
+    <div class="day-list" id="dayList"></div>
+    <div id="phState" class="day-list ph" style="display:none"></div>
+  </div>
+
+  <!-- 底部打卡按钮 -->
+  <div class="punch-bar">
+    <button class="btn-punch btn-in" id="btnPunchIn">打上班卡</button>
+    <button class="btn-punch btn-out" id="btnPunchOut">打下班卡</button>
+  </div>
+</div>
+
+<!-- 人员选择弹层 -->
+<div class="sheet-mask hidden" id="maskPerson"></div>
+<div class="sheet hidden" id="sheetPerson">
+  <button class="sheet-close" data-close>关闭</button>
+  <div class="sheet-title">选择人员</div>
+  <div class="fld">
+    <input id="personSearch" type="text" placeholder="搜索姓名 / 工号" autocomplete="off">
+  </div>
+  <div class="day-list person-list" id="personList"></div>
+</div>
+
+<!-- 打卡弹层 -->
+<div class="sheet-mask hidden" id="maskPunch"></div>
+<div class="sheet hidden" id="sheetPunch">
+  <button class="sheet-close" data-close>关闭</button>
+  <div class="sheet-title" id="punchTitle">打上班卡</div>
+
+  <div class="fld">
+    <label>人员</label>
+    <input id="fPerson" type="text" readonly>
+  </div>
+
+  <div class="fld-row">
+    <div class="fld">
+      <label>日期</label>
+      <input id="fDate" type="date">
+    </div>
+    <div class="fld">
+      <label>时间</label>
+      <input id="fTime" type="time">
+    </div>
+  </div>
+
+  <div class="fld">
+    <label>打卡来源（落库 signFrom）</label>
+    <select id="fFrom">
+      <option value="e9mobile">e9mobile（模拟手机端）</option>
+      <option value="e9pc">e9pc（模拟 PC 端）</option>
+      <option value="importExcel">importExcel（导入）</option>
+    </select>
+  </div>
+
+  <div class="sheet-btns">
+    <button class="btn-cancel" data-close>取消</button>
+    <button class="btn-confirm" id="btnPunchConfirm">确认打卡</button>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+
+<script src="attendance.js?v=6"></script>
+</body>
+</html>
